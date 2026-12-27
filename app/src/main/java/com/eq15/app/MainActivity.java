@@ -10,7 +10,7 @@ import android.widget.*;
 import java.util.function.*;
 
 public class MainActivity extends Activity {
-    private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, CARD = 0xFF121722, MUTE = 0xFF8B96AB;
+    private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, CARD = 0xCC121722, MUTE = 0xFF8B96AB;
     private SharedPreferences p;
     private CurveView curve;
     private FaderView faders;
@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         root.addView(open, spaced(dp(56)));
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF07090E);
+        getWindow().setBackgroundDrawableResource(R.drawable.wallpaper);
         scroll.setFitsSystemWindows(true);
         scroll.addView(root);
         setContentView(scroll);
