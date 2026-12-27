@@ -40,6 +40,11 @@ public class MainActivity extends Activity {
         power = chip("", v -> setPower(!p.getBoolean("on", false)));
         head.addView(power);
 
+        ImageView banner = new ImageView(this);
+        banner.setImageResource(R.drawable.banner);
+        banner.setAdjustViewBounds(true);
+        root.addView(banner, spaced(-2));
+
         curve = new CurveView(this);
         root.addView(curve, spaced(dp(150)));
 
