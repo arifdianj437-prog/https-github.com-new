@@ -257,16 +257,6 @@ public class MainActivity extends Activity {
         return lp;
     }
 
-    private LinearLayout card(String title) {
-        LinearLayout c = column();
-        c.setBackground(box(CARD, 14));
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        TextView t = text(title, 12, color());
-        t.setLetterSpacing(0.12f);
-        c.addView(t);
-        controls.addView(c, spaced(-2));
-        return c;
-    }
 
     private TextView text(String s, int size, int color) {
         TextView t = new TextView(this);
