@@ -59,6 +59,9 @@ public class MainActivity extends Activity {
         weighted(tabs, tabR);
         weighted(tabs, link);
 
+        LinearLayout mutes = row(root);
+        for (int ch = 0; ch < 2; ch++) weighted(mutes, muteButton(ch));
+
         faders = new FaderView(this, (band, db) -> {
             SharedPreferences.Editor e = p.edit();
             for (int ch : targets()) e.putFloat("g" + ch + "_" + band, db);
@@ -132,6 +135,24 @@ public class MainActivity extends Activity {
         style(tabL, side == 0, AMBER);
         style(tabR, side == 1, CYAN);
         style(link, linked, 0xFFF4F7FB);
+    }
+
+    // mute selalu per kanal, tidak ikut LINK
+    private TextView muteButton(int ch) {
+        TextView t = chip("", null);
+        paintMute(t, ch);
+        t.setOnClickListener(v -> {
+            p.edit().putBoolean("mute" + ch, !p.getBoolean("mute" + ch, false)).apply();
+            paintMute(t, ch);
+            changed();
+        });
+        return t;
+    }
+
+    private void paintMute(TextView t, int ch) {
+        boolean muted = p.getBoolean("mute" + ch, false);
+        t.setText((muted ? "DIBISUKAN " : "MUTE ") + (ch == 0 ? "KIRI" : "KANAN"));
+        style(t, muted, 0xFFF87171);
     }
 
     private void preset(LinearLayout row, String name, float[] gains) {

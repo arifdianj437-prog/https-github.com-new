@@ -69,7 +69,8 @@ public class EqService extends Service {
                 x.setBand(b, new DynamicsProcessing.EqBand(true, (float) top, crossover(p, ch, mid)));
             }
             dp.setPostEqByChannelIndex(ch, x);
-            dp.setInputGainbyChannel(ch, p.getFloat("pre", -6) + p.getFloat("vol" + ch, 0));
+            dp.setInputGainbyChannel(ch, p.getBoolean("mute" + ch, false) ? -120f
+                    : p.getFloat("pre", -6) + p.getFloat("vol" + ch, 0));
         }
     }
 
