@@ -2,7 +2,6 @@ package com.eq15.app;
 
 import android.app.Activity;
 import android.content.*;
-import android.net.Uri;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -34,11 +33,7 @@ public class MainActivity extends Activity {
         root.addView(on);
         if (on.isChecked()) startForegroundService(new Intent(this, EqService.class));
 
-        button(root, "Buka YouTube", v -> {
-            Intent i = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
-            if (i == null) i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com"));
-            startActivity(i);
-        });
+        button(root, "Buka YMusic", v -> openYMusic());
 
         Switch link = new Switch(this);
         link.setText("Link kiri + kanan");
@@ -89,6 +84,20 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    // dicari lewat nama aplikasi di daftar aplikasi HP
+    private void openYMusic() {
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(query, 0)) {
+            if (r.loadLabel(getPackageManager()).toString().equalsIgnoreCase("YMusic")) {
+                startActivity(new Intent(query)
+                        .setClassName(r.activityInfo.packageName, r.activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+        }
+        Toast.makeText(this, "YMusic tidak ditemukan di HP ini", Toast.LENGTH_LONG).show();
     }
 
     private Button button(ViewGroup root, String text, View.OnClickListener l) {
