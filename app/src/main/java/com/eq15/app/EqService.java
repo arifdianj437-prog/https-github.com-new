@@ -8,6 +8,7 @@ import android.widget.Toast;
 
 public class EqService extends Service {
     static final int[] F = {25,40,63,100,160,250,400,630,1000,1600,2500,4000,6300,10000,16000};
+    static final int XN = 64; // jumlah titik untuk kurva crossover
     static EqService running;
     private DynamicsProcessing dp;
 
@@ -23,7 +24,9 @@ public class EqService extends Service {
             if (dp == null) {
                 DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2, true, F.length, false, 0, false, 0, true).build();
+                        2, true, F.length, false, 0, true, XN, true)
+                        .setPreferredFrameDuration(40) // bingkai lebih panjang: frekuensi rendah lebih teliti
+                        .build();
                 dp = new DynamicsProcessing(0, 0, cfg); // sesi 0 = output seluruh HP
             }
             running = this;
@@ -37,17 +40,36 @@ public class EqService extends Service {
         return START_STICKY;
     }
 
+    /** Redaman crossover Linkwitz-Riley (dB) pada frekuensi f untuk kanal ch. */
+    static float crossover(SharedPreferences p, int ch, double f) {
+        double db = 0;
+        if (p.getBoolean("hpOn" + ch, false))
+            db -= 20 * Math.log10(1 + Math.pow(p.getFloat("hpF" + ch, 100) / f, p.getInt("hpS" + ch, 24) / 6.0));
+        if (p.getBoolean("lpOn" + ch, false))
+            db -= 20 * Math.log10(1 + Math.pow(f / p.getFloat("lpF" + ch, 3000), p.getInt("lpS" + ch, 24) / 6.0));
+        return (float) Math.max(db, -80);
+    }
+
     void apply() {
         if (dp == null) return;
         SharedPreferences p = prefs(this);
         for (int ch = 0; ch < 2; ch++) {
+            DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, F.length);
             for (int b = 0; b < F.length; b++) {
                 // nilai frekuensi = batas atas tiap band
                 float top = b < F.length - 1 ? (float) Math.sqrt((double) F[b] * F[b + 1]) : 20000f;
-                dp.setPreEqBandByChannelIndex(ch, b,
-                        new DynamicsProcessing.EqBand(true, top, p.getFloat("g" + ch + "_" + b, 0)));
+                eq.setBand(b, new DynamicsProcessing.EqBand(true, top, p.getFloat("g" + ch + "_" + b, 0)));
             }
-            dp.setInputGainbyChannel(ch, p.getFloat("pre", -6));
+            dp.setPreEqByChannelIndex(ch, eq);
+
+            DynamicsProcessing.Eq x = new DynamicsProcessing.Eq(true, true, XN);
+            for (int b = 0; b < XN; b++) {
+                double top = 20 * Math.pow(1000, (b + 1.0) / XN);
+                double mid = 20 * Math.pow(1000, (b + 0.5) / XN);
+                x.setBand(b, new DynamicsProcessing.EqBand(true, (float) top, crossover(p, ch, mid)));
+            }
+            dp.setPostEqByChannelIndex(ch, x);
+            dp.setInputGainbyChannel(ch, p.getFloat("pre", -6) + p.getFloat("vol" + ch, 0));
         }
     }
 
