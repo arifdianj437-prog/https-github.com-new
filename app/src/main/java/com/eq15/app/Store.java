@@ -11,7 +11,8 @@ class Store {
     static Dsp.Settings load(Context context) {
         SharedPreferences p = prefs(context);
         Dsp.Settings s = new Dsp.Settings();
-        for (int b = 0; b < s.eq.length; b++) s.eq[b] = p.getFloat("g0_" + b, 0);
+        for (int c = 0; c < 2; c++)
+            for (int b = 0; b < Dsp.F.length; b++) s.eq[c][b] = p.getFloat("g" + c + "_" + b, 0);
         s.eqOn = p.getBoolean("eqOn", true);
         s.mono = p.getBoolean("mono", true);
         s.preDb = p.getFloat("pre", -6);

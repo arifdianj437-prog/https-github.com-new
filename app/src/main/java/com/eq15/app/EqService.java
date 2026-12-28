@@ -46,7 +46,7 @@ public class EqService extends Service {
             DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, F.length);
             for (int b = 0; b < F.length; b++) {
                 float top = b < F.length - 1 ? (float) Math.sqrt((double) F[b] * F[b + 1]) : 20000f;
-                eq.setBand(b, new DynamicsProcessing.EqBand(true, top, s.eqOn ? (float) s.eq[b] : 0));
+                eq.setBand(b, new DynamicsProcessing.EqBand(true, top, s.eqOn ? (float) s.eq[ch][b] : 0));
             }
             dp.setPreEqByChannelIndex(ch, eq);
 

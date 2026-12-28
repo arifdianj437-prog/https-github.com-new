@@ -7,7 +7,7 @@ class Dsp {
     static final double[] PEQ_F = {80, 400, 2000, 8000};
 
     static class Settings {
-        double[] eq = new double[F.length];
+        double[][] eq = new double[2][F.length]; // [0] = kiri, [1] = kanan
         boolean eqOn = true, mono = true;
         double preDb;
         boolean[] hpOn = {false, true}, lpOn = {true, false}, hpLr = {true, true}, lpLr = {true, true};
@@ -98,7 +98,7 @@ class Dsp {
         eqOn = s.eqOn;
         pre = Math.pow(10, s.preDb / 20);
         for (int c = 0; c < 2; c++) {
-            for (int i = 0; i < F.length; i++) eq[c][i].peak(F[i], s.eq[i], 2.15, rate);
+            for (int i = 0; i < F.length; i++) eq[c][i].peak(F[i], s.eq[c][i], 2.15, rate);
             Biquad[] next = chain(s, c, rate);
             if (next.length == out[c].length) // pertahankan status agar tidak berbunyi klik
                 for (int i = 0; i < next.length; i++) { next[i].z1 = out[c][i].z1; next[i].z2 = out[c][i].z2; }
@@ -113,9 +113,13 @@ class Dsp {
     /** Proses satu frame stereo, hasil ditulis ke result[0] (LOW) dan result[1] (HIGH). */
     void process(double left, double right, double[] result) {
         int len = ring[0].length;
+        // EQ kiri dan kanan bekerja pada masukan, sebelum digabung ke mono
+        if (eqOn) {
+            for (Biquad b : eq[0]) left = b.run(left);
+            for (Biquad b : eq[1]) right = b.run(right);
+        }
         for (int c = 0; c < 2; c++) {
             double x = (mono ? (left + right) / 2 : (c == 0 ? left : right)) * pre;
-            if (eqOn) for (Biquad b : eq[c]) x = b.run(x);
             for (Biquad b : out[c]) x = b.run(x);
             ring[c][pos] = x;
             double y = ring[c][(pos - delay[c] + len) % len] * gain[c];

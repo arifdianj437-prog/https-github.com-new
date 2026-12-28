@@ -15,18 +15,18 @@ class CurveView extends View {
         d = getResources().getDisplayMetrics().density;
     }
 
-    private float eqAt(Dsp.Settings s, double f) {
+    private float eqAt(Dsp.Settings s, int ch, double f) {
         if (!s.eqOn) return 0;
         int[] F = Dsp.F;
-        if (f <= F[0]) return (float) s.eq[0];
+        if (f <= F[0]) return (float) s.eq[ch][0];
         for (int i = 1; i < F.length; i++) {
             if (f <= F[i]) {
                 double t = Math.log(f / F[i - 1]) / Math.log((double) F[i] / F[i - 1]);
                 t = (1 - Math.cos(Math.PI * t)) / 2;
-                return (float) (s.eq[i - 1] + (s.eq[i] - s.eq[i - 1]) * t);
+                return (float) (s.eq[ch][i - 1] + (s.eq[ch][i] - s.eq[ch][i - 1]) * t);
             }
         }
-        return (float) s.eq[F.length - 1];
+        return (float) s.eq[ch][F.length - 1];
     }
 
     private float y(float db) { return getHeight() * (15 - db) / 45f; } // +15 dB sampai -30 dB
@@ -57,7 +57,7 @@ class CurveView extends View {
         Path line = new Path();
         for (int i = 0; i <= 160; i++) {
             double f = 20 * Math.pow(1000, i / 160.0);
-            float db = eqAt(s, f) + (float) Dsp.responseDb(chain, f);
+            float db = eqAt(s, ch, f) + (float) Dsp.responseDb(chain, f);
             float x = w * i / 160f;
             if (i == 0) line.moveTo(x, y(db)); else line.lineTo(x, y(db));
         }

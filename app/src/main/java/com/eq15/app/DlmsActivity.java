@@ -21,7 +21,7 @@ public class DlmsActivity extends Activity {
     private TextView power;
     private LinearLayout page;
     private final TextView[] tabs = new TextView[4];
-    private int tab = 0, band = 0;
+    private int tab = 0, band = 0, side = 0;
     private float d;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MeterView meter;
@@ -36,7 +36,7 @@ public class DlmsActivity extends Activity {
         super.onCreate(state);
         p = Store.prefs(this);
         d = getResources().getDisplayMetrics().density;
-        if (state != null) { tab = state.getInt("tab"); band = state.getInt("band"); }
+        if (state != null) { tab = state.getInt("tab"); band = state.getInt("band"); side = state.getInt("side"); }
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         getWindow().setStatusBarColor(0xFF07090E);
         getWindow().setNavigationBarColor(0xFF07090E);
@@ -87,6 +87,7 @@ public class DlmsActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putInt("tab", tab);
         out.putInt("band", band);
+        out.putInt("side", side);
     }
 
     @Override protected void onResume() { super.onResume(); handler.post(tick); }
@@ -103,7 +104,7 @@ public class DlmsActivity extends Activity {
         page.removeAllViews();
         int[] colors = {GREEN, AMBER, CYAN, WHITE};
         for (int i = 0; i < tabs.length; i++) style(tabs[i], i == tab, colors[i]);
-        curve.side = tab == 2 ? 1 : 0;
+        curve.side = tab == 0 ? side : tab == 2 ? 1 : 0;
         curve.invalidate();
         if (tab == 0) inputPage();
         else if (tab == 3) presetPage();
@@ -116,14 +117,24 @@ public class DlmsActivity extends Activity {
         slider(c, "Preamp", 48, Math.round((get("pre", -6) + 18) * 2), GREEN,
                 n -> (n / 2f - 18) + " dB", n -> put("pre", n / 2f - 18));
 
-        LinearLayout e = card("EQ GRAFIS 15 BAND", GREEN);
+        LinearLayout e = card("EQ GRAFIS 15 BAND  L / R", GREEN);
         toggle(row(e), "eqOn", true, "EQ AKTIF", "EQ BYPASS", GREEN);
+        LinearLayout sides = row(e);
+        for (int i = 0; i < 2; i++) {
+            final int n = i;
+            TextView t = chip(i == 0 ? "KIRI (L)" : "KANAN (R)", v -> { side = n; build(); });
+            style(t, side == i, i == 0 ? AMBER : CYAN);
+            weighted(sides, t);
+        }
+        toggle(sides, "link", true, "LINK ON", "LINK OFF", WHITE);
         FaderView faders = new FaderView(this, (i, db) -> {
-            p.edit().putFloat("g0_" + i, db).putFloat("g1_" + i, db).apply();
+            SharedPreferences.Editor edit = p.edit();
+            for (int ch : targets()) edit.putFloat("g" + ch + "_" + i, db);
+            edit.apply();
             changed();
         });
-        faders.color = GREEN;
-        for (int i = 0; i < faders.value.length; i++) faders.value[i] = get("g0_" + i, 0);
+        faders.color = side == 0 ? AMBER : CYAN;
+        for (int i = 0; i < faders.value.length; i++) faders.value[i] = get("g" + side + "_" + i, 0);
         e.addView(faders, spaced(dp(240)));
         LinearLayout r = row(e);
         preset(r, "FLAT", new float[15]);
@@ -279,6 +290,9 @@ public class DlmsActivity extends Activity {
 
     // ---------- logika ----------
 
+    /** Kanal EQ yang ikut diubah. */
+    private int[] targets() { return p.getBoolean("link", true) ? new int[]{0, 1} : new int[]{side}; }
+
     private float get(String key, float def) { return p.getFloat(key, def); }
     private void put(String key, float value) { p.edit().putFloat(key, value).apply(); }
 
@@ -385,7 +399,8 @@ public class DlmsActivity extends Activity {
     private void preset(LinearLayout row, String name, float[] gains) {
         TextView t = chip(name, v -> {
             SharedPreferences.Editor e = p.edit();
-            for (int i = 0; i < gains.length; i++) e.putFloat("g0_" + i, gains[i]).putFloat("g1_" + i, gains[i]);
+            for (int ch : targets())
+                for (int i = 0; i < gains.length; i++) e.putFloat("g" + ch + "_" + i, gains[i]);
             e.apply();
             changed();
             build();
