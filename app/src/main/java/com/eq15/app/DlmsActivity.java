@@ -49,7 +49,8 @@ public class DlmsActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         head.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = text("  DLMS MINI", 22, WHITE);
+        TextView title = text("  DLMS MINI\n  2-WAY PROCESSOR", 17, WHITE);
+        title.setLetterSpacing(0.08f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         power = chip("", v -> {
@@ -60,11 +61,13 @@ public class DlmsActivity extends Activity {
         head.addView(power);
 
         curve = new CurveView(this);
-        root.addView(curve, spaced(dp(160)));
+        root.addView(curve, spaced(dp(230)));
         meter = new MeterView(this);
         root.addView(meter, spaced(dp(64)));
 
         LinearLayout bar = row(root);
+        bar.setBackground(box(0xE60D1118, 16));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         for (int i = 0; i < TABS.length; i++) {
             final int n = i;
             tabs[i] = chip(TABS[i], v -> { tab = n; build(); });
@@ -135,7 +138,7 @@ public class DlmsActivity extends Activity {
         });
         faders.color = side == 0 ? AMBER : CYAN;
         for (int i = 0; i < faders.value.length; i++) faders.value[i] = get("g" + side + "_" + i, 0);
-        e.addView(faders, spaced(dp(240)));
+        e.addView(faders, spaced(dp(290)));
         LinearLayout r = row(e);
         preset(r, "FLAT", new float[15]);
         preset(r, "BASS", new float[]{6, 6, 5, 4, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0});
@@ -252,7 +255,7 @@ public class DlmsActivity extends Activity {
 
     private void buildPlayer(LinearLayout root) {
         LinearLayout play = column();
-        play.setBackground(box(CARD, 14));
+        play.setBackground(glass(GREEN));
         play.setPadding(dp(10), dp(10), dp(10), dp(10));
         root.addView(play, spaced(-2));
         play.addView(text("PEMUTAR DLMS", 12, GREEN));
@@ -420,6 +423,15 @@ public class DlmsActivity extends Activity {
         return g;
     }
 
+    /** Kartu gradasi dengan garis tepi berwarna tipis. */
+    private GradientDrawable glass(int accent) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xE61A2233, 0xE60C1019});
+        g.setCornerRadius(dp(16));
+        g.setStroke(dp(1), accent & 0x55FFFFFF);
+        return g;
+    }
+
     private LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -441,7 +453,7 @@ public class DlmsActivity extends Activity {
 
     private LinearLayout card(String title, int color) {
         LinearLayout c = column();
-        c.setBackground(box(CARD, 14));
+        c.setBackground(glass(color));
         c.setPadding(dp(10), dp(10), dp(10), dp(10));
         TextView t = text(title, 12, color);
         t.setLetterSpacing(0.1f);
