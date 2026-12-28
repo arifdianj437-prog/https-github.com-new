@@ -60,6 +60,18 @@ public class DlmsActivity extends Activity {
         });
         head.addView(power);
 
+        TextView open = chip("\u25B6  BUKA GOTUBE", v -> {
+            Player.stop();
+            setPower(true);
+            openGoTube();
+        });
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{AMBER, CYAN});
+        g.setCornerRadius(dp(30));
+        open.setBackground(g);
+        open.setTextColor(0xFF07090E);
+        open.setTextSize(17);
+        root.addView(open, spaced(dp(56)));
+
         curve = new CurveView(this);
         root.addView(curve, spaced(dp(230)));
         meter = new MeterView(this);
@@ -278,17 +290,6 @@ public class DlmsActivity extends Activity {
         int at = (int) Math.round(Math.log(Player.sineHz / 20) / Math.log(1000) * 300);
         slider(play, "Nada sinus", 300, at, GREEN, n -> Math.round(hz(n)) + " Hz", n -> Player.sineHz = hz(n));
 
-        TextView open = chip("\u25B6  BUKA GOTUBE", v -> {
-            Player.stop();
-            setPower(true);
-            openGoTube();
-        });
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{AMBER, CYAN});
-        g.setCornerRadius(dp(30));
-        open.setBackground(g);
-        open.setTextColor(0xFF07090E);
-        open.setTextSize(17);
-        root.addView(open, spaced(dp(56)));
     }
 
     // ---------- logika ----------
