@@ -264,10 +264,10 @@ public class DlmsActivity extends Activity {
         int at = (int) Math.round(Math.log(Player.sineHz / 20) / Math.log(1000) * 300);
         slider(play, "Nada sinus", 300, at, GREEN, n -> Math.round(hz(n)) + " Hz", n -> Player.sineHz = hz(n));
 
-        TextView open = chip("\u25B6  BUKA YMUSIC", v -> {
+        TextView open = chip("\u25B6  BUKA GOTUBE", v -> {
             Player.stop();
             setPower(true);
-            openYMusic();
+            openGoTube();
         });
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{AMBER, CYAN});
         g.setCornerRadius(dp(30));
@@ -292,7 +292,7 @@ public class DlmsActivity extends Activity {
         p.edit().putBoolean("on", on).apply();
         Intent i = new Intent(this, EqService.class);
         if (on) startForegroundService(i); else stopService(i);
-        power.setText(on ? "\u25CF YMUSIC ON" : "\u25CB YMUSIC OFF");
+        power.setText(on ? "\u25CF GOTUBE ON" : "\u25CB GOTUBE OFF");
         power.setTextColor(on ? 0xFF07090E : MUTE);
         power.setBackground(box(on ? GREEN : CARD, 30));
     }
@@ -308,17 +308,17 @@ public class DlmsActivity extends Activity {
     }
 
     // dicari lewat nama aplikasi di daftar aplikasi HP
-    private void openYMusic() {
+    private void openGoTube() {
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(query, 0)) {
-            if (r.loadLabel(getPackageManager()).toString().equalsIgnoreCase("YMusic")) {
+            if (r.loadLabel(getPackageManager()).toString().replace(" ", "").equalsIgnoreCase("GoTube")) {
                 startActivity(new Intent(query)
                         .setClassName(r.activityInfo.packageName, r.activityInfo.name)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 return;
             }
         }
-        toast("YMusic tidak ditemukan di HP ini");
+        toast("GoTube tidak ditemukan di HP ini");
     }
 
     // ---------- komponen ----------
