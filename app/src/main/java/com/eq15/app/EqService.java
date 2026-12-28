@@ -17,7 +17,7 @@ public class EqService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("eq", "Equalizer", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, DlmsActivity.class), PendingIntent.FLAG_IMMUTABLE);
         startForeground(1, new Notification.Builder(this, "eq").setContentTitle("Equalizer aktif")
                 .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).build());
         try {

@@ -9,7 +9,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.function.*;
 
-public class MainActivity extends Activity {
+public class DlmsActivity extends Activity {
     private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, CARD = 0xCC121722, MUTE = 0xFF8B96AB;
     private SharedPreferences p;
     private CurveView curve;
@@ -37,10 +37,17 @@ public class MainActivity extends Activity {
         root.setPadding(dp(12), dp(12), dp(12), dp(24));
 
         LinearLayout head = row(root);
-        TextView title = text("DLMS MINI  2-WAY", 21, 0xFFF4F7FB);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        head.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = text("  DLMS MINI", 22, 0xFFF4F7FB);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        power = chip("", v -> setPower(!p.getBoolean("on", false)));
+        power = chip("", v -> {
+            boolean on = !p.getBoolean("on", false);
+            if (on) Player.stop(); // jangan diolah dua kali
+            setPower(on);
+        });
         head.addView(power);
 
         ImageView banner = new ImageView(this);
@@ -52,10 +59,8 @@ public class MainActivity extends Activity {
         root.addView(curve, spaced(dp(150)));
 
         // keluaran: kiri = LOW (LPF), kanan = HIGH (HPF)
-        LinearLayout outs = row(root);
-        outs.setBaselineAligned(false);
-        weighted(outs, output(0, "LOW \u00B7 kiri", "lp", 3000, AMBER));
-        weighted(outs, output(1, "HIGH \u00B7 kanan", "hp", 3000, CYAN));
+        root.addView(output(0, "LOW \u00B7 keluar kiri", "lp", 3000, AMBER), spaced(-2));
+        root.addView(output(1, "HIGH \u00B7 keluar kanan", "hp", 3000, CYAN), spaced(-2));
 
         TextView same = chip("", null);
         paintSame(same);
@@ -88,15 +93,41 @@ public class MainActivity extends Activity {
         faders.setBackground(box(CARD, 14));
         root.addView(faders, spaced(dp(240)));
 
+        TextView mono = chip("", null);
+        paintMono(mono);
+        mono.setOnClickListener(v -> {
+            p.edit().putBoolean("mono", !p.getBoolean("mono", true)).apply();
+            paintMono(mono);
+            changed();
+        });
+        root.addView(mono, spaced(-2));
+
         slider(root, "Preamp", 48, Math.round((p.getFloat("pre", -6) + 18) * 2), 0xFF4ADE80,
                 n -> (n / 2f - 18) + " dB", n -> p.edit().putFloat("pre", n / 2f - 18).apply());
 
-        TextView open = chip("\u25B6  BUKA YMUSIC", v -> openYMusic());
+        LinearLayout play = column();
+        play.setBackground(box(CARD, 14));
+        play.setPadding(dp(8), dp(10), dp(8), dp(10));
+        play.addView(text("PEMUTAR DLMS (delay dan fase aktif)", 12, 0xFF4ADE80));
+        LinearLayout r1 = row(play);
+        weighted(r1, chip("PILIH LAGU", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 2)));
+        weighted(r1, chip("STOP", v -> Player.stop()));
+        LinearLayout r2 = row(play);
+        weighted(r2, chip("TES KLIK", v -> start(null, true)));
+        weighted(r2, chip("TES NOISE", v -> start(null, false)));
+        root.addView(play, spaced(-2));
+
+        TextView open = chip("\u25B6  BUKA YMUSIC (tanpa delay)", v -> {
+            Player.stop();
+            setPower(true);
+            openYMusic();
+        });
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{AMBER, CYAN});
         g.setCornerRadius(dp(30));
         open.setBackground(g);
         open.setTextColor(0xFF07090E);
-        open.setTextSize(17);
+        open.setTextSize(16);
         root.addView(open, spaced(dp(56)));
 
         ScrollView scroll = new ScrollView(this);
@@ -111,6 +142,7 @@ public class MainActivity extends Activity {
     // ---------- logika ----------
 
     private void changed() {
+        Player.version++;
         curve.invalidate();
         if (EqService.running != null) EqService.running.apply();
     }
@@ -119,7 +151,7 @@ public class MainActivity extends Activity {
         p.edit().putBoolean("on", on).apply();
         Intent i = new Intent(this, EqService.class);
         if (on) startForegroundService(i); else stopService(i);
-        power.setText(on ? "\u25CF AKTIF" : "\u25CB MATI");
+        power.setText(on ? "\u25CF YMUSIC ON" : "\u25CB YMUSIC OFF");
         power.setTextColor(on ? 0xFF07090E : MUTE);
         power.setBackground(box(on ? 0xFF4ADE80 : CARD, 30));
     }
@@ -159,7 +191,96 @@ public class MainActivity extends Activity {
             changed();
         });
         c.addView(slope, spaced(-2));
+
+        TextView phase = chip("", null);
+        paintPhase(phase, ch);
+        phase.setOnClickListener(v -> {
+            p.edit().putBoolean("inv" + ch, !p.getBoolean("inv" + ch, false)).apply();
+            paintPhase(phase, ch);
+            changed();
+        });
+        c.addView(phase, spaced(-2));
+        delayControl(c, ch, color);
         return c;
+    }
+
+    /** Delay 0 - 50 ms: slider kasar dan tombol halus 0,02 ms. */
+    private void delayControl(LinearLayout c, int ch, int color) {
+        TextView value = text(delayText(p.getFloat("delay" + ch, 0)), 13, color);
+        value.setGravity(Gravity.CENTER);
+        c.addView(value, spaced(-2));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(2500);
+        bar.setProgress(Math.round(p.getFloat("delay" + ch, 0) * 50));
+        bar.getProgressDrawable().setTint(color);
+        bar.getThumb().setTint(color);
+        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int n, boolean user) {
+                p.edit().putFloat("delay" + ch, n / 50f).apply();
+                value.setText(delayText(n / 50f));
+                changed();
+            }
+            public void onStartTrackingTouch(SeekBar sb) {}
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        c.addView(bar);
+        LinearLayout r = row(c);
+        for (int step : new int[]{-50, -1, 1, 50})
+            weighted(r, chip((step > 0 ? "+" : "") + (step / 50f) + " ms",
+                    v -> bar.setProgress(bar.getProgress() + step)));
+    }
+
+    private static String delayText(float ms) {
+        return String.format(java.util.Locale.US, "Delay %.2f ms  =  %.1f cm", ms, ms * 34.3f);
+    }
+
+    private void paintPhase(TextView t, int ch) {
+        boolean inv = p.getBoolean("inv" + ch, false);
+        t.setText(inv ? "FASE 180\u00B0" : "FASE 0\u00B0");
+        style(t, inv, 0xFFC084FC);
+    }
+
+    private void paintMono(TextView t) {
+        boolean mono = p.getBoolean("mono", true);
+        t.setText(mono ? "INPUT: MONO (L+R)  \u00B7 lagu dari file" : "INPUT: L ke Low, R ke High");
+        style(t, mono, 0xFFF4F7FB);
+    }
+
+    static Dsp.Settings settings(Context c) {
+        SharedPreferences p = EqService.prefs(c);
+        Dsp.Settings s = new Dsp.Settings();
+        for (int b = 0; b < s.eq.length; b++) s.eq[b] = p.getFloat("g0_" + b, 0);
+        s.preDb = p.getFloat("pre", -6);
+        s.mono = p.getBoolean("mono", true);
+        for (int i = 0; i < 2; i++) {
+            s.hpOn[i] = p.getBoolean("hpOn" + i, i == 1);
+            s.lpOn[i] = p.getBoolean("lpOn" + i, i == 0);
+            s.hpF[i] = p.getFloat("hpF" + i, 3000);
+            s.lpF[i] = p.getFloat("lpF" + i, 3000);
+            s.hpS[i] = p.getInt("hpS" + i, 24);
+            s.lpS[i] = p.getInt("lpS" + i, 24);
+            s.gainDb[i] = p.getFloat("vol" + i, 0);
+            s.mute[i] = p.getBoolean("mute" + i, false);
+            s.invert[i] = p.getBoolean("inv" + i, false);
+            s.delayMs[i] = p.getFloat("delay" + i, 0);
+        }
+        return s;
+    }
+
+    private void start(android.net.Uri uri, boolean click) {
+        setPower(false); // efek global dimatikan agar tidak diolah dua kali
+        Player.play(this, uri, click, () -> runOnUiThread(() ->
+                Toast.makeText(this, "Audio tidak bisa diputar", Toast.LENGTH_LONG).show()));
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == 2 && result == RESULT_OK && data != null && data.getData() != null) start(data.getData(), false);
+    }
+
+    @Override protected void onDestroy() {
+        if (isFinishing()) Player.stop();
+        super.onDestroy();
     }
 
     private void setFreq(int ch, int n) {
