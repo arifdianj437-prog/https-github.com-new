@@ -1,37 +1,46 @@
 package com.eq15.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
+import java.util.Locale;
 import java.util.function.*;
 
 public class DlmsActivity extends Activity {
-    private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, CARD = 0xCC121722, MUTE = 0xFF8B96AB;
+    private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, GREEN = 0xFF4ADE80, PURPLE = 0xFFC084FC,
+            RED = 0xFFF87171, WHITE = 0xFFF4F7FB, CARD = 0xCC121722, MUTE = 0xFF8B96AB;
+    private static final String[] TABS = {"INPUT", "LOW", "HIGH", "PRESET"};
+
     private SharedPreferences p;
     private CurveView curve;
-    private FaderView faders;
     private TextView power;
-    private final SeekBar[] freqBar = new SeekBar[2];
-    private final TextView[] freqText = new TextView[2];
+    private LinearLayout page;
+    private final TextView[] tabs = new TextView[4];
+    private int tab = 0, band = 0;
     private float d;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private MeterView meter;
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            meter.invalidate();
+            handler.postDelayed(this, 50);
+        }
+    };
 
-    @Override protected void onCreate(Bundle s) {
-        super.onCreate(s);
-        p = EqService.prefs(this);
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        p = Store.prefs(this);
         d = getResources().getDisplayMetrics().density;
-        float xo = p.getFloat("lpF0", 3000);
-        p.edit().putBoolean("lpOn0", true).putBoolean("hpOn0", false)
-                .putBoolean("hpOn1", true).putBoolean("lpOn1", false)
-                .putFloat("lpF0", xo).putFloat("hpF1", p.getBoolean("sameXo", true) ? xo : p.getFloat("hpF1", xo)).apply();
-        for (int b = 0; b < EqService.F.length; b++)
-            p.edit().putFloat("g1_" + b, p.getFloat("g0_" + b, 0)).apply();
+        if (state != null) { tab = state.getInt("tab"); band = state.getInt("band"); }
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         getWindow().setStatusBarColor(0xFF07090E);
         getWindow().setNavigationBarColor(0xFF07090E);
+        getWindow().setBackgroundDrawableResource(R.drawable.wallpaper);
 
         LinearLayout root = column();
         root.setPadding(dp(12), dp(12), dp(12), dp(24));
@@ -40,7 +49,7 @@ public class DlmsActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         head.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = text("  DLMS MINI", 22, 0xFFF4F7FB);
+        TextView title = text("  DLMS MINI", 22, WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         power = chip("", v -> {
@@ -50,75 +59,212 @@ public class DlmsActivity extends Activity {
         });
         head.addView(power);
 
-        ImageView banner = new ImageView(this);
-        banner.setImageResource(R.drawable.banner);
-        banner.setAdjustViewBounds(true);
-        root.addView(banner, spaced(-2));
-
         curve = new CurveView(this);
-        root.addView(curve, spaced(dp(150)));
+        root.addView(curve, spaced(dp(160)));
+        meter = new MeterView(this);
+        root.addView(meter, spaced(dp(64)));
 
-        // keluaran: kiri = LOW (LPF), kanan = HIGH (HPF)
-        root.addView(output(0, "LOW \u00B7 keluar kiri", "lp", 3000, AMBER), spaced(-2));
-        root.addView(output(1, "HIGH \u00B7 keluar kanan", "hp", 3000, CYAN), spaced(-2));
+        LinearLayout bar = row(root);
+        for (int i = 0; i < TABS.length; i++) {
+            final int n = i;
+            tabs[i] = chip(TABS[i], v -> { tab = n; build(); });
+            weighted(bar, tabs[i]);
+        }
+        page = column();
+        root.addView(page);
+        buildPlayer(root);
 
-        TextView same = chip("", null);
-        paintSame(same);
-        same.setOnClickListener(v -> {
-            boolean on = !p.getBoolean("sameXo", true);
-            p.edit().putBoolean("sameXo", on).apply();
-            if (on) setFreq(0, freqBar[0].getProgress());
-            paintSame(same);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        scroll.addView(root);
+        setContentView(scroll);
+
+        setPower(p.getBoolean("on", false));
+        build();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
+        out.putInt("band", band);
+    }
+
+    @Override protected void onResume() { super.onResume(); handler.post(tick); }
+    @Override protected void onPause() { handler.removeCallbacks(tick); super.onPause(); }
+
+    @Override protected void onDestroy() {
+        if (isFinishing()) Player.stop();
+        super.onDestroy();
+    }
+
+    // ---------- halaman ----------
+
+    private void build() {
+        page.removeAllViews();
+        int[] colors = {GREEN, AMBER, CYAN, WHITE};
+        for (int i = 0; i < tabs.length; i++) style(tabs[i], i == tab, colors[i]);
+        curve.side = tab == 2 ? 1 : 0;
+        curve.invalidate();
+        if (tab == 0) inputPage();
+        else if (tab == 3) presetPage();
+        else outputPage(tab - 1, colors[tab]);
+    }
+
+    private void inputPage() {
+        LinearLayout c = card("SUMBER", GREEN);
+        toggle(row(c), "mono", true, "MONO (L+R)", "STEREO: L\u2192Low, R\u2192High", GREEN);
+        slider(c, "Preamp", 48, Math.round((get("pre", -6) + 18) * 2), GREEN,
+                n -> (n / 2f - 18) + " dB", n -> put("pre", n / 2f - 18));
+
+        LinearLayout e = card("EQ GRAFIS 15 BAND", GREEN);
+        toggle(row(e), "eqOn", true, "EQ AKTIF", "EQ BYPASS", GREEN);
+        FaderView faders = new FaderView(this, (i, db) -> {
+            p.edit().putFloat("g0_" + i, db).putFloat("g1_" + i, db).apply();
             changed();
         });
-        root.addView(same, spaced(-2));
+        faders.color = GREEN;
+        for (int i = 0; i < faders.value.length; i++) faders.value[i] = get("g0_" + i, 0);
+        e.addView(faders, spaced(dp(240)));
+        LinearLayout r = row(e);
+        preset(r, "FLAT", new float[15]);
+        preset(r, "BASS", new float[]{6, 6, 5, 4, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        preset(r, "VOKAL", new float[]{-3, -3, -2, -1, 0, 0, 1, 2, 4, 4, 3, 1, 0, -1, -2});
+        preset(r, "TREBLE", new float[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6});
+        preset(r, "ROCK", new float[]{4, 4, 3, 2, 0, -1, -2, -1, 0, 1, 2, 3, 4, 4, 3});
+    }
 
-        LinearLayout eqHead = row(root);
-        eqHead.addView(text("EQ INPUT 15 BAND", 12, MUTE), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView flat = chip("FLAT", v -> {
-            SharedPreferences.Editor e = p.edit();
-            for (int b = 0; b < faders.value.length; b++) { e.putFloat("g0_" + b, 0); e.putFloat("g1_" + b, 0); faders.value[b] = 0; }
-            e.apply();
-            faders.invalidate();
+    private void outputPage(int ch, int color) {
+        LinearLayout level = card("LEVEL", color);
+        LinearLayout r = row(level);
+        toggle(r, "mute" + ch, false, "DIBISUKAN", "MUTE", RED);
+        toggle(r, "inv" + ch, false, "FASE 180\u00B0", "FASE 0\u00B0", PURPLE);
+        slider(level, "Gain", 72, Math.round((get("vol" + ch, 0) + 24) * 2), color,
+                n -> (n / 2f - 24) + " dB", n -> put("vol" + ch, n / 2f - 24));
+
+        filter(ch, "hp", "HIGH PASS (HPF)", ch == 1, color);
+        filter(ch, "lp", "LOW PASS (LPF)", ch == 0, color);
+
+        LinearLayout peq = card("PARAMETRIK EQ", color);
+        LinearLayout bands = row(peq);
+        for (int i = 0; i < Dsp.PEQ; i++) {
+            final int n = i;
+            TextView t = chip("P" + (i + 1), v -> { band = n; build(); });
+            style(t, i == band, color);
+            weighted(bands, t);
+        }
+        String k = ch + "_" + band;
+        freq(peq, "Frekuensi", "pF" + k, (float) Dsp.PEQ_F[band], color);
+        slider(peq, "Gain", 60, Math.round((get("pG" + k, 0) + 15) * 2), color,
+                n -> (n / 2f - 15) + " dB", n -> put("pG" + k, n / 2f - 15));
+        slider(peq, "Q (lebar)", 97, Math.round((get("pQ" + k, 1.4f) - 0.3f) * 10), color,
+                n -> String.format(Locale.US, "%.1f", 0.3f + n / 10f), n -> put("pQ" + k, 0.3f + n / 10f));
+
+        LinearLayout lim = card("LIMITER", color);
+        toggle(row(lim), "limOn" + ch, false, "LIMITER AKTIF", "LIMITER MATI", color);
+        slider(lim, "Ambang", 60, Math.round((get("limDb" + ch, 0) + 30) * 2), color,
+                n -> (n / 2f - 30) + " dB", n -> put("limDb" + ch, n / 2f - 30));
+        slider(lim, "Release", 99, Math.round(get("limRel" + ch, 120) / 10) - 1, color,
+                n -> (n + 1) * 10 + " ms", n -> put("limRel" + ch, (n + 1) * 10));
+
+        LinearLayout delay = card("DELAY (hanya pemutar di aplikasi)", color);
+        SeekBar bar = slider(delay, "Waktu", 2500, Math.round(get("delay" + ch, 0) * 50), color,
+                n -> String.format(Locale.US, "%.2f ms = %.1f cm", n / 50f, n / 50f * 34.3f),
+                n -> put("delay" + ch, n / 50f));
+        LinearLayout steps = row(delay);
+        for (int step : new int[]{-50, -5, -1, 1, 5, 50})
+            weighted(steps, chip((step > 0 ? "+" : "") + String.valueOf(step / 50f),
+                    v -> nudge(bar, step)));
+    }
+
+    private void filter(int ch, String key, String title, boolean defOn, int color) {
+        LinearLayout c = card(title, color);
+        boolean lr = p.getBoolean(key + "Lr" + ch, true);
+        LinearLayout r = row(c);
+        toggle(r, key + "On" + ch, defOn, "ON", "OFF", color);
+        TextView type = chip(lr ? "Linkwitz-Riley" : "Butterworth", v -> {
+            int s = p.getInt(key + "S" + ch, 24);
+            // LR hanya punya kelipatan 12 dB
+            p.edit().putBoolean(key + "Lr" + ch, !lr).putInt(key + "S" + ch, !lr ? Math.max(12, s / 12 * 12) : s).apply();
             changed();
+            build();
         });
-        eqHead.addView(flat);
+        weighted(r, type);
+        LinearLayout slopes = row(c);
+        for (int s : lr ? new int[]{12, 24, 36, 48} : new int[]{6, 12, 18, 24, 36, 48}) {
+            TextView t = chip(s + "", v -> {
+                p.edit().putInt(key + "S" + ch, s).apply();
+                changed();
+                build();
+            });
+            style(t, s == p.getInt(key + "S" + ch, 24), color);
+            weighted(slopes, t);
+        }
+        c.addView(text("kemiringan dalam dB per oktaf", 10, MUTE));
+        freq(c, "Frekuensi", key + "F" + ch, 3000, color);
+    }
 
-        faders = new FaderView(this, (band, db) -> {
-            p.edit().putFloat("g0_" + band, db).putFloat("g1_" + band, db).apply();
-            changed();
-        });
-        faders.color = 0xFF4ADE80;
-        for (int b = 0; b < faders.value.length; b++) faders.value[b] = p.getFloat("g0_" + b, 0);
-        faders.setBackground(box(CARD, 14));
-        root.addView(faders, spaced(dp(240)));
+    private void presetPage() {
+        LinearLayout c = card("PRESET TERSIMPAN", WHITE);
+        for (int i = 1; i <= 6; i++) {
+            final int n = i;
+            SharedPreferences slot = getSharedPreferences("preset" + i, MODE_PRIVATE);
+            LinearLayout r = row(c);
+            r.addView(text("Preset " + i + (slot.getAll().isEmpty() ? "  (kosong)" : "  \u2713"), 14, WHITE),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            r.addView(chip("SIMPAN", v -> {
+                Store.copy(p, slot);
+                toast("Disimpan ke preset " + n);
+                build();
+            }));
+            TextView load = chip("MUAT", v -> {
+                if (slot.getAll().isEmpty()) { toast("Preset masih kosong"); return; }
+                Store.copy(slot, p);
+                changed();
+                toast("Preset " + n + " dimuat");
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(8);
+            r.addView(load, lp);
+        }
+        TextView reset = chip("RESET SEMUA PENGATURAN", v -> new AlertDialog.Builder(this)
+                .setMessage("Kembalikan semua pengaturan ke awal?")
+                .setPositiveButton("Ya", (dialog, which) -> {
+                    boolean on = p.getBoolean("on", false);
+                    p.edit().clear().putBoolean("on", on).apply();
+                    changed();
+                    build();
+                })
+                .setNegativeButton("Batal", null).show());
+        reset.setTextColor(RED);
+        c.addView(reset, spaced(-2));
+    }
 
-        TextView mono = chip("", null);
-        paintMono(mono);
-        mono.setOnClickListener(v -> {
-            p.edit().putBoolean("mono", !p.getBoolean("mono", true)).apply();
-            paintMono(mono);
-            changed();
-        });
-        root.addView(mono, spaced(-2));
-
-        slider(root, "Preamp", 48, Math.round((p.getFloat("pre", -6) + 18) * 2), 0xFF4ADE80,
-                n -> (n / 2f - 18) + " dB", n -> p.edit().putFloat("pre", n / 2f - 18).apply());
-
+    private void buildPlayer(LinearLayout root) {
         LinearLayout play = column();
         play.setBackground(box(CARD, 14));
-        play.setPadding(dp(8), dp(10), dp(8), dp(10));
-        play.addView(text("PEMUTAR DLMS (delay dan fase aktif)", 12, 0xFF4ADE80));
+        play.setPadding(dp(10), dp(10), dp(10), dp(10));
+        root.addView(play, spaced(-2));
+        play.addView(text("PEMUTAR DLMS", 12, GREEN));
         LinearLayout r1 = row(play);
         weighted(r1, chip("PILIH LAGU", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 2)));
-        weighted(r1, chip("STOP", v -> Player.stop()));
+        weighted(r1, chip("\u25B6 / \u23F8", v -> Player.paused = !Player.paused));
+        weighted(r1, chip("\u25A0 STOP", v -> Player.stop()));
+        TextView loop = chip("ULANG", null);
+        style(loop, Player.repeat, GREEN);
+        loop.setOnClickListener(v -> {
+            Player.repeat = !Player.repeat;
+            style(loop, Player.repeat, GREEN);
+        });
+        weighted(r1, loop);
         LinearLayout r2 = row(play);
-        weighted(r2, chip("TES KLIK", v -> start(null, true)));
-        weighted(r2, chip("TES NOISE", v -> start(null, false)));
-        root.addView(play, spaced(-2));
+        weighted(r2, chip("TES KLIK", v -> start(null, Player.CLICK)));
+        weighted(r2, chip("PINK NOISE", v -> start(null, Player.NOISE)));
+        weighted(r2, chip("SINUS", v -> start(null, Player.SINE)));
+        int at = (int) Math.round(Math.log(Player.sineHz / 20) / Math.log(1000) * 300);
+        slider(play, "Nada sinus", 300, at, GREEN, n -> Math.round(hz(n)) + " Hz", n -> Player.sineHz = hz(n));
 
-        TextView open = chip("\u25B6  BUKA YMUSIC (tanpa delay)", v -> {
+        TextView open = chip("\u25B6  BUKA YMUSIC", v -> {
             Player.stop();
             setPower(true);
             openYMusic();
@@ -127,19 +273,14 @@ public class DlmsActivity extends Activity {
         g.setCornerRadius(dp(30));
         open.setBackground(g);
         open.setTextColor(0xFF07090E);
-        open.setTextSize(16);
+        open.setTextSize(17);
         root.addView(open, spaced(dp(56)));
-
-        ScrollView scroll = new ScrollView(this);
-        getWindow().setBackgroundDrawableResource(R.drawable.wallpaper);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(root);
-        setContentView(scroll);
-
-        setPower(p.getBoolean("on", false));
     }
 
     // ---------- logika ----------
+
+    private float get(String key, float def) { return p.getFloat(key, def); }
+    private void put(String key, float value) { p.edit().putFloat(key, value).apply(); }
 
     private void changed() {
         Player.version++;
@@ -153,185 +294,17 @@ public class DlmsActivity extends Activity {
         if (on) startForegroundService(i); else stopService(i);
         power.setText(on ? "\u25CF YMUSIC ON" : "\u25CB YMUSIC OFF");
         power.setTextColor(on ? 0xFF07090E : MUTE);
-        power.setBackground(box(on ? 0xFF4ADE80 : CARD, 30));
+        power.setBackground(box(on ? GREEN : CARD, 30));
     }
 
-    private LinearLayout output(int ch, String name, String key, float def, int color) {
-        LinearLayout c = column();
-        c.setBackground(box(CARD, 14));
-        c.setPadding(dp(6), dp(10), dp(6), dp(10));
-        TextView t = text(name, 13, color);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setGravity(Gravity.CENTER);
-        c.addView(t);
-
-        TextView mute = chip("", null);
-        paintMute(mute, ch);
-        mute.setOnClickListener(v -> {
-            p.edit().putBoolean("mute" + ch, !p.getBoolean("mute" + ch, false)).apply();
-            paintMute(mute, ch);
-            changed();
-        });
-        c.addView(mute, spaced(-2));
-
-        slider(c, "Gain", 60, Math.round((p.getFloat("vol" + ch, 0) + 24) * 2), color,
-                n -> (n / 2f - 24) + " dB", n -> p.edit().putFloat("vol" + ch, n / 2f - 24).apply());
-
-        int at = (int) Math.round(Math.log(p.getFloat(key + "F" + ch, def) / 20) / Math.log(1000) * 300);
-        freqBar[ch] = slider(c, key.equals("lp") ? "LPF" : "HPF", 300, at, color,
-                n -> Math.round(hz(n)) + " Hz", n -> setFreq(ch, n));
-        freqText[ch] = (TextView) freqBar[ch].getTag();
-
-        TextView slope = chip(p.getInt(key + "S" + ch, 24) + " dB/okt", null);
-        slope.setOnClickListener(v -> {
-            int now = p.getInt(key + "S" + ch, 24);
-            int next = now == 12 ? 24 : now == 24 ? 48 : 12;
-            p.edit().putInt(key + "S" + ch, next).apply();
-            slope.setText(next + " dB/okt");
-            changed();
-        });
-        c.addView(slope, spaced(-2));
-
-        TextView phase = chip("", null);
-        paintPhase(phase, ch);
-        phase.setOnClickListener(v -> {
-            p.edit().putBoolean("inv" + ch, !p.getBoolean("inv" + ch, false)).apply();
-            paintPhase(phase, ch);
-            changed();
-        });
-        c.addView(phase, spaced(-2));
-        delayControl(c, ch, color);
-        return c;
-    }
-
-    /** Delay 0 - 50 ms: slider kasar dan tombol halus 0,02 ms. */
-    private void delayControl(LinearLayout c, int ch, int color) {
-        TextView value = text(delayText(p.getFloat("delay" + ch, 0)), 13, color);
-        value.setGravity(Gravity.CENTER);
-        c.addView(value, spaced(-2));
-        SeekBar bar = new SeekBar(this);
-        bar.setMax(2500);
-        bar.setProgress(Math.round(p.getFloat("delay" + ch, 0) * 50));
-        bar.getProgressDrawable().setTint(color);
-        bar.getThumb().setTint(color);
-        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar sb, int n, boolean user) {
-                p.edit().putFloat("delay" + ch, n / 50f).apply();
-                value.setText(delayText(n / 50f));
-                changed();
-            }
-            public void onStartTrackingTouch(SeekBar sb) {}
-            public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        c.addView(bar);
-        LinearLayout r = row(c);
-        for (int step : new int[]{-50, -1, 1, 50})
-            weighted(r, chip((step > 0 ? "+" : "") + (step / 50f) + " ms",
-                    v -> bar.setProgress(bar.getProgress() + step)));
-    }
-
-    private static String delayText(float ms) {
-        return String.format(java.util.Locale.US, "Delay %.2f ms  =  %.1f cm", ms, ms * 34.3f);
-    }
-
-    private void paintPhase(TextView t, int ch) {
-        boolean inv = p.getBoolean("inv" + ch, false);
-        t.setText(inv ? "FASE 180\u00B0" : "FASE 0\u00B0");
-        style(t, inv, 0xFFC084FC);
-    }
-
-    private void paintMono(TextView t) {
-        boolean mono = p.getBoolean("mono", true);
-        t.setText(mono ? "INPUT: MONO (L+R)  \u00B7 lagu dari file" : "INPUT: L ke Low, R ke High");
-        style(t, mono, 0xFFF4F7FB);
-    }
-
-    static Dsp.Settings settings(Context c) {
-        SharedPreferences p = EqService.prefs(c);
-        Dsp.Settings s = new Dsp.Settings();
-        for (int b = 0; b < s.eq.length; b++) s.eq[b] = p.getFloat("g0_" + b, 0);
-        s.preDb = p.getFloat("pre", -6);
-        s.mono = p.getBoolean("mono", true);
-        for (int i = 0; i < 2; i++) {
-            s.hpOn[i] = p.getBoolean("hpOn" + i, i == 1);
-            s.lpOn[i] = p.getBoolean("lpOn" + i, i == 0);
-            s.hpF[i] = p.getFloat("hpF" + i, 3000);
-            s.lpF[i] = p.getFloat("lpF" + i, 3000);
-            s.hpS[i] = p.getInt("hpS" + i, 24);
-            s.lpS[i] = p.getInt("lpS" + i, 24);
-            s.gainDb[i] = p.getFloat("vol" + i, 0);
-            s.mute[i] = p.getBoolean("mute" + i, false);
-            s.invert[i] = p.getBoolean("inv" + i, false);
-            s.delayMs[i] = p.getFloat("delay" + i, 0);
-        }
-        return s;
-    }
-
-    private void start(android.net.Uri uri, boolean click) {
+    private void start(android.net.Uri uri, int kind) {
         setPower(false); // efek global dimatikan agar tidak diolah dua kali
-        Player.play(this, uri, click, () -> runOnUiThread(() ->
-                Toast.makeText(this, "Audio tidak bisa diputar", Toast.LENGTH_LONG).show()));
+        Player.play(this, uri, kind, () -> runOnUiThread(() -> toast("Audio tidak bisa diputar")));
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (request == 2 && result == RESULT_OK && data != null && data.getData() != null) start(data.getData(), false);
-    }
-
-    @Override protected void onDestroy() {
-        if (isFinishing()) Player.stop();
-        super.onDestroy();
-    }
-
-    private void setFreq(int ch, int n) {
-        boolean same = p.getBoolean("sameXo", true);
-        for (int i = 0; i < 2; i++) {
-            if (i != ch && !same) continue;
-            p.edit().putFloat(i == 0 ? "lpF0" : "hpF1", hz(n)).apply();
-            freqBar[i].setProgress(n);
-            freqText[i].setText(Math.round(hz(n)) + " Hz");
-        }
-    }
-
-    private void paintMute(TextView t, int ch) {
-        boolean muted = p.getBoolean("mute" + ch, false);
-        t.setText(muted ? "DIBISUKAN" : "MUTE");
-        style(t, muted, 0xFFF87171);
-    }
-
-    private void paintSame(TextView t) {
-        boolean on = p.getBoolean("sameXo", true);
-        t.setText(on ? "FREKUENSI LPF = HPF" : "FREKUENSI TERPISAH");
-        style(t, on, 0xFFF4F7FB);
-    }
-
-    private static float hz(int n) { return (float) (20 * Math.pow(1000, n / 300.0)); }
-
-    private SeekBar slider(LinearLayout parent, String label, int max, int at, int color,
-                           IntFunction<String> show, IntConsumer save) {
-        LinearLayout r = row(parent);
-        r.addView(text(label, 12, MUTE), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView value = text(show.apply(at), 12, color);
-        r.addView(value);
-        SeekBar bar = new SeekBar(this);
-        bar.setTag(value);
-        bar.setMax(max);
-        bar.setProgress(at);
-        bar.getProgressDrawable().setTint(color);
-        bar.getThumb().setTint(color);
-        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar sb, int n, boolean user) {
-                if (!user) return;
-                value.setText(show.apply(n));
-                save.accept(n);
-                changed();
-            }
-            public void onStartTrackingTouch(SeekBar sb) {}
-            public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        parent.addView(bar);
-        return bar;
+        if (request == 2 && result == RESULT_OK && data != null && data.getData() != null)
+            start(data.getData(), Player.NOISE);
     }
 
     // dicari lewat nama aplikasi di daftar aplikasi HP
@@ -345,10 +318,83 @@ public class DlmsActivity extends Activity {
                 return;
             }
         }
-        Toast.makeText(this, "YMusic tidak ditemukan di HP ini", Toast.LENGTH_LONG).show();
+        toast("YMusic tidak ditemukan di HP ini");
     }
 
-    // ---------- tampilan ----------
+    // ---------- komponen ----------
+
+    private static float hz(int n) { return (float) (20 * Math.pow(1000, n / 300.0)); }
+
+    private void freq(LinearLayout parent, String label, String key, float def, int color) {
+        int at = (int) Math.round(Math.log(get(key, def) / 20) / Math.log(1000) * 300);
+        SeekBar bar = slider(parent, label, 300, at, color, n -> Math.round(hz(n)) + " Hz", n -> put(key, hz(n)));
+        LinearLayout r = row(parent);
+        weighted(r, chip("\u2212", v -> nudge(bar, -1)));
+        weighted(r, chip("+", v -> nudge(bar, 1)));
+    }
+
+    /** Menggeser slider lewat tombol; tag slider menyimpan aksinya. */
+    private void nudge(SeekBar bar, int step) {
+        bar.setProgress(bar.getProgress() + step);
+        ((Runnable) bar.getTag()).run();
+    }
+
+    private SeekBar slider(LinearLayout parent, String label, int max, int at, int color,
+                           IntFunction<String> show, IntConsumer save) {
+        LinearLayout r = row(parent);
+        r.addView(text(label, 12, MUTE), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView value = text(show.apply(at), 13, color);
+        r.addView(value);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max);
+        bar.setProgress(at);
+        bar.getProgressDrawable().setTint(color);
+        bar.getThumb().setTint(color);
+        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        Runnable apply = () -> {
+            value.setText(show.apply(bar.getProgress()));
+            save.accept(bar.getProgress());
+            changed();
+        };
+        bar.setTag(apply);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int n, boolean user) { if (user) apply.run(); }
+            public void onStartTrackingTouch(SeekBar sb) {}
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        parent.addView(bar);
+        return bar;
+    }
+
+    private void toggle(LinearLayout row, String key, boolean def, String yes, String no, int color) {
+        TextView t = chip("", null);
+        Runnable paint = () -> {
+            boolean on = p.getBoolean(key, def);
+            t.setText(on ? yes : no);
+            style(t, on, color);
+        };
+        paint.run();
+        t.setOnClickListener(v -> {
+            p.edit().putBoolean(key, !p.getBoolean(key, def)).apply();
+            paint.run();
+            changed();
+        });
+        weighted(row, t);
+    }
+
+    private void preset(LinearLayout row, String name, float[] gains) {
+        TextView t = chip(name, v -> {
+            SharedPreferences.Editor e = p.edit();
+            for (int i = 0; i < gains.length; i++) e.putFloat("g0_" + i, gains[i]).putFloat("g1_" + i, gains[i]);
+            e.apply();
+            changed();
+            build();
+        });
+        t.setTextSize(11);
+        weighted(row, t);
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     private int dp(float v) { return Math.round(v * d); }
 
@@ -374,10 +420,20 @@ public class DlmsActivity extends Activity {
 
     private LinearLayout.LayoutParams spaced(int height) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, height);
-        lp.topMargin = dp(10);
+        lp.topMargin = dp(8);
         return lp;
     }
 
+    private LinearLayout card(String title, int color) {
+        LinearLayout c = column();
+        c.setBackground(box(CARD, 14));
+        c.setPadding(dp(10), dp(10), dp(10), dp(10));
+        TextView t = text(title, 12, color);
+        t.setLetterSpacing(0.1f);
+        c.addView(t);
+        page.addView(c, spaced(-2));
+        return c;
+    }
 
     private TextView text(String s, int size, int color) {
         TextView t = new TextView(this);
@@ -388,7 +444,7 @@ public class DlmsActivity extends Activity {
     }
 
     private TextView chip(String s, View.OnClickListener l) {
-        TextView t = text(s, 13, MUTE);
+        TextView t = text(s, 12, MUTE);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(8), dp(11), dp(8), dp(11));

@@ -7,12 +7,10 @@ import android.os.IBinder;
 import android.widget.Toast;
 
 public class EqService extends Service {
-    static final int[] F = {25,40,63,100,160,250,400,630,1000,1600,2500,4000,6300,10000,16000};
-    static final int XN = 64; // jumlah titik untuk kurva crossover
+    static final int[] F = Dsp.F;
+    static final int XN = 96; // jumlah titik kurva PEQ + crossover
     static EqService running;
     private DynamicsProcessing dp;
-
-    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("eq", MODE_PRIVATE); }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -34,43 +32,35 @@ public class EqService extends Service {
             dp.setEnabled(true);
         } catch (RuntimeException e) {
             Toast.makeText(this, "HP ini menolak equalizer global: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            prefs(this).edit().putBoolean("on", false).apply();
+            Store.prefs(this).edit().putBoolean("on", false).apply();
             stopSelf();
         }
         return START_STICKY;
     }
 
-    /** Redaman crossover Linkwitz-Riley (dB) pada frekuensi f untuk kanal ch. */
-    static float crossover(SharedPreferences p, int ch, double f) {
-        double db = 0;
-        if (p.getBoolean("hpOn" + ch, false))
-            db -= 20 * Math.log10(1 + Math.pow(p.getFloat("hpF" + ch, 100) / f, p.getInt("hpS" + ch, 24) / 6.0));
-        if (p.getBoolean("lpOn" + ch, false))
-            db -= 20 * Math.log10(1 + Math.pow(f / p.getFloat("lpF" + ch, 3000), p.getInt("lpS" + ch, 24) / 6.0));
-        return (float) Math.max(db, -80);
-    }
-
+    /** Delay dan balik fase tidak tersedia pada efek global Android; sisanya diterapkan. */
     void apply() {
         if (dp == null) return;
-        SharedPreferences p = prefs(this);
+        Dsp.Settings s = Store.load(this);
         for (int ch = 0; ch < 2; ch++) {
             DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, F.length);
             for (int b = 0; b < F.length; b++) {
-                // nilai frekuensi = batas atas tiap band
                 float top = b < F.length - 1 ? (float) Math.sqrt((double) F[b] * F[b + 1]) : 20000f;
-                eq.setBand(b, new DynamicsProcessing.EqBand(true, top, p.getFloat("g" + ch + "_" + b, 0)));
+                eq.setBand(b, new DynamicsProcessing.EqBand(true, top, s.eqOn ? (float) s.eq[b] : 0));
             }
             dp.setPreEqByChannelIndex(ch, eq);
 
+            Dsp.Biquad[] chain = Dsp.chain(s, ch, 48000);
             DynamicsProcessing.Eq x = new DynamicsProcessing.Eq(true, true, XN);
             for (int b = 0; b < XN; b++) {
                 double top = 20 * Math.pow(1000, (b + 1.0) / XN);
                 double mid = 20 * Math.pow(1000, (b + 0.5) / XN);
-                x.setBand(b, new DynamicsProcessing.EqBand(true, (float) top, crossover(p, ch, mid)));
+                x.setBand(b, new DynamicsProcessing.EqBand(true, (float) top, (float) Dsp.responseDb(chain, mid)));
             }
             dp.setPostEqByChannelIndex(ch, x);
-            dp.setInputGainbyChannel(ch, p.getBoolean("mute" + ch, false) ? -120f
-                    : p.getFloat("pre", -6) + p.getFloat("vol" + ch, 0));
+            dp.setInputGainbyChannel(ch, s.mute[ch] ? -120f : (float) (s.preDb + s.gainDb[ch]));
+            dp.setLimiterByChannelIndex(ch, new DynamicsProcessing.Limiter(true, s.limOn[ch], ch,
+                    1, (float) s.limRel[ch], 20, (float) s.limDb[ch], 0));
         }
     }
 
