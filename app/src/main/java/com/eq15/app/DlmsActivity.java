@@ -135,9 +135,23 @@ public class DlmsActivity extends Activity {
         slider(m, "Preamp", 48, Math.round((get("pre", -6) + 18) * 2), GREEN,
                 n -> (n / 2f - 18) + " dB", n -> put("pre", n / 2f - 18));
 
+        LinearLayout tone = card("TONE CONTROL", AMBER);
+        LinearLayout knobs = row(tone);
+        knob(knobs, "BASS", "bass", AMBER);
+        knob(knobs, "MIDDLE", "mid", GREEN);
+        knob(knobs, "TREBLE", "treble", CYAN);
+        TextView hint = text("geser knob ke atas/bawah \u00B7 ketuk dua kali = 0 dB", 10, MUTE);
+        hint.setGravity(Gravity.CENTER);
+        tone.addView(hint);
+
         LinearLayout r = card("ROUTING (lagu dari file)", GREEN);
         source(r, 0, "LOW", AMBER);
         source(r, 1, "HIGH", CYAN);
+    }
+
+    private void knob(LinearLayout row, String label, String key, int color) {
+        weighted(row, new KnobView(this, label, color, get(key, 0), v -> { put(key, v); changed(); }));
+        row.getChildAt(row.getChildCount() - 1).getLayoutParams().height = dp(130);
     }
 
     private void source(LinearLayout parent, int ch, String name, int color) {
@@ -228,31 +242,98 @@ public class DlmsActivity extends Activity {
                     v -> nudge(bar, step)));
     }
 
+    /** Panel filter: saklar, tipe, kemiringan, dan frekuensi besar di tengah. */
     private void filter(int ch, String key, String title, boolean defOn, int color) {
-        LinearLayout c = card(title, color);
+        boolean on = p.getBoolean(key + "On" + ch, defOn);
         boolean lr = p.getBoolean(key + "Lr" + ch, true);
-        LinearLayout r = row(c);
-        toggle(r, key + "On" + ch, defOn, "ON", "OFF", color);
-        TextView type = chip(lr ? "Linkwitz-Riley" : "Butterworth", v -> {
-            int s = p.getInt(key + "S" + ch, 24);
-            // LR hanya punya kelipatan 12 dB
-            p.edit().putBoolean(key + "Lr" + ch, !lr).putInt(key + "S" + ch, !lr ? Math.max(12, s / 12 * 12) : s).apply();
+        int slope = p.getInt(key + "S" + ch, 24);
+        LinearLayout c = column();
+        c.setBackground(glass(color));
+        c.setPadding(dp(14), dp(12), dp(14), dp(14));
+        page.addView(c, spaced(-2));
+
+        LinearLayout head = row(c);
+        TextView name = text(title, 15, on ? color : MUTE);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView power = chip(on ? "\u25CF ON" : "\u25CB OFF", v -> {
+            p.edit().putBoolean(key + "On" + ch, !on).apply();
             changed();
             build();
         });
-        weighted(r, type);
-        LinearLayout slopes = row(c);
-        for (int s : lr ? new int[]{12, 24, 36, 48} : new int[]{6, 12, 18, 24, 36, 48}) {
-            TextView t = chip(s + "", v -> {
-                p.edit().putInt(key + "S" + ch, s).apply();
+        style(power, on, color);
+        head.addView(power, new LinearLayout.LayoutParams(dp(78), -2));
+
+        float f = get(key + "F" + ch, 3000);
+        TextView big = text("", 34, on ? WHITE : MUTE);
+        big.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        big.setGravity(Gravity.CENTER);
+        big.setText(Math.round(f) + " Hz");
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(300);
+        bar.setProgress((int) Math.round(Math.log(f / 20) / Math.log(1000) * 300));
+        bar.getProgressDrawable().setTint(color);
+        bar.getThumb().setTint(color);
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        Runnable apply = () -> {
+            put(key + "F" + ch, hz(bar.getProgress()));
+            big.setText(Math.round(hz(bar.getProgress())) + " Hz");
+            changed();
+        };
+        bar.setTag(apply);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int n, boolean user) { if (user) apply.run(); }
+            public void onStartTrackingTouch(SeekBar sb) {}
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        LinearLayout tune = row(c);
+        tune.addView(chip("\u2212", v -> nudge(bar, -1)), new LinearLayout.LayoutParams(dp(52), dp(48)));
+        tune.addView(big, new LinearLayout.LayoutParams(0, -2, 1));
+        tune.addView(chip("+", v -> nudge(bar, 1)), new LinearLayout.LayoutParams(dp(52), dp(48)));
+        c.addView(bar);
+
+        LinearLayout quick = segment(c);
+        for (int q : new int[]{80, 120, 500, 1500, 3000, 5000}) {
+            TextView t = chip(q < 1000 ? "" + q : (q % 1000 == 0 ? q / 1000 + "k" : q / 1000f + "k"), v -> {
+                put(key + "F" + ch, q);
                 changed();
                 build();
             });
-            style(t, s == p.getInt(key + "S" + ch, 24), color);
+            style(t, Math.round(f) == q, color);
+            weighted(quick, t);
+        }
+
+        c.addView(text("TIPE FILTER", 10, MUTE), spaced(-2));
+        LinearLayout types = segment(c);
+        for (boolean isLr : new boolean[]{true, false}) {
+            TextView t = chip(isLr ? "Linkwitz-Riley" : "Butterworth", v -> {
+                p.edit().putBoolean(key + "Lr" + ch, isLr)
+                        .putInt(key + "S" + ch, isLr ? Math.max(12, slope / 12 * 12) : slope).apply();
+                changed();
+                build();
+            });
+            style(t, isLr == lr, color);
+            weighted(types, t);
+        }
+        c.addView(text("KEMIRINGAN (dB per oktaf)", 10, MUTE), spaced(-2));
+        LinearLayout slopes = segment(c);
+        for (int sl : lr ? new int[]{12, 24, 36, 48} : new int[]{6, 12, 18, 24, 36, 48}) {
+            TextView t = chip(sl + "", v -> {
+                p.edit().putInt(key + "S" + ch, sl).apply();
+                changed();
+                build();
+            });
+            style(t, sl == slope, color);
             weighted(slopes, t);
         }
-        c.addView(text("kemiringan dalam dB per oktaf", 10, MUTE));
-        freq(c, "Frekuensi", key + "F" + ch, 3000, color);
+    }
+
+    /** Baris tombol dalam satu wadah gelap. */
+    private LinearLayout segment(LinearLayout parent) {
+        LinearLayout r = row(parent);
+        r.setBackground(box(0xFF090C12, 14));
+        r.setPadding(dp(3), dp(3), dp(3), dp(3));
+        return r;
     }
 
     private void presetPage() {

@@ -14,6 +14,9 @@ class Store {
         for (int c = 0; c < 2; c++)
             for (int b = 0; b < Dsp.F.length; b++) s.eq[c][b] = p.getFloat("g" + c + "_" + b, 0);
         s.eqOn = p.getBoolean("eqOn", true);
+        s.bassDb = p.getFloat("bass", 0);
+        s.midDb = p.getFloat("mid", 0);
+        s.trebleDb = p.getFloat("treble", 0);
         s.masterDb = p.getFloat("master", 0);
         s.masterMute = p.getBoolean("masterM", false);
         for (int c = 0; c < 2; c++) {

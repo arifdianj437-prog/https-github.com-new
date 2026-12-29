@@ -9,6 +9,7 @@ class Dsp {
     static class Settings {
         double[][] eq = new double[2][F.length]; // [0] = kiri, [1] = kanan
         boolean eqOn = true, masterMute;
+        double bassDb, midDb, trebleDb;
         double preDb, masterDb;
         double[] inDb = new double[2];
         boolean[] inMute = new boolean[2];
@@ -43,6 +44,14 @@ class Dsp {
             double c = Math.cos(w), al = Math.sin(w) / (2 * q), b = high ? (1 + c) / 2 : (1 - c) / 2;
             return set(b, high ? -(1 + c) : 1 - c, b, 1 + al, -2 * c, 1 - al);
         }
+        /** Shelving nada (RBJ): high = treble, selain itu bass. */
+        Biquad shelf(boolean high, double f, double gainDb, double rate) {
+            double w = 2 * Math.PI * f / rate, c = Math.cos(w), a = Math.pow(10, gainDb / 40);
+            double k = 2 * Math.sqrt(a) * Math.sin(w) / Math.sqrt(2), g = high ? -1 : 1;
+            return set(a * ((a + 1) - g * (a - 1) * c + k), 2 * g * a * ((a - 1) - g * (a + 1) * c),
+                    a * ((a + 1) - g * (a - 1) * c - k), (a + 1) + g * (a - 1) * c + k,
+                    -2 * g * ((a - 1) + g * (a + 1) * c), (a + 1) + g * (a - 1) * c - k);
+        }
         Biquad peak(double f, double gainDb, double q, double rate) {
             double w = 2 * Math.PI * Math.min(f, rate * 0.45) / rate, c = Math.cos(w), al = Math.sin(w) / (2 * q);
             double a = Math.pow(10, gainDb / 40);
@@ -68,6 +77,9 @@ class Dsp {
     /** Rantai filter satu keluaran: parametrik EQ lalu crossover. */
     static Biquad[] chain(Settings s, int c, double rate) {
         java.util.ArrayList<Biquad> list = new java.util.ArrayList<>();
+        list.add(new Biquad().shelf(false, 120, s.bassDb, rate));
+        list.add(new Biquad().peak(1000, s.midDb, 0.7, rate));
+        list.add(new Biquad().shelf(true, 8000, s.trebleDb, rate));
         for (int i = 0; i < PEQ; i++) list.add(new Biquad().peak(s.pF[c][i], s.pG[c][i], s.pQ[c][i], rate));
         if (s.hpOn[c]) for (double q : qs(s.hpLr[c], s.hpS[c])) list.add(new Biquad().filter(true, s.hpF[c], q, rate));
         if (s.lpOn[c]) for (double q : qs(s.lpLr[c], s.lpS[c])) list.add(new Biquad().filter(false, s.lpF[c], q, rate));
