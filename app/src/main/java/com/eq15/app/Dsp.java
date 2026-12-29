@@ -8,8 +8,11 @@ class Dsp {
 
     static class Settings {
         double[][] eq = new double[2][F.length]; // [0] = kiri, [1] = kanan
-        boolean eqOn = true, mono = true;
-        double preDb;
+        boolean eqOn = true, masterMute;
+        double preDb, masterDb;
+        double[] inDb = new double[2];
+        boolean[] inMute = new boolean[2];
+        int[] src = {2, 2}; // sumber tiap keluaran: 0 = L, 1 = R, 2 = L+R
         boolean[] hpOn = {false, true}, lpOn = {true, false}, hpLr = {true, true}, lpLr = {true, true};
         double[] hpF = {3000, 3000}, lpF = {3000, 3000};
         int[] hpS = {24, 24}, lpS = {24, 24};
@@ -84,7 +87,9 @@ class Dsp {
     private final double[] gain = new double[2], thr = {1, 1}, rel = new double[2], reduce = {1, 1};
     private final int[] delay = new int[2];
     private int pos;
-    private boolean mono, eqOn;
+    private boolean eqOn;
+    private final double[] in = new double[2];
+    private final int[] src = new int[2];
     private double pre;
 
     Dsp(int rate) {
@@ -94,7 +99,10 @@ class Dsp {
     }
 
     void set(Settings s) {
-        mono = s.mono;
+        for (int i = 0; i < 2; i++) {
+            in[i] = s.inMute[i] ? 0 : Math.pow(10, s.inDb[i] / 20);
+            src[i] = s.src[i];
+        }
         eqOn = s.eqOn;
         pre = Math.pow(10, s.preDb / 20);
         for (int c = 0; c < 2; c++) {
@@ -103,7 +111,8 @@ class Dsp {
             if (next.length == out[c].length) // pertahankan status agar tidak berbunyi klik
                 for (int i = 0; i < next.length; i++) { next[i].z1 = out[c][i].z1; next[i].z2 = out[c][i].z2; }
             out[c] = next;
-            gain[c] = s.mute[c] ? 0 : Math.pow(10, s.gainDb[c] / 20) * (s.invert[c] ? -1 : 1);
+            gain[c] = s.mute[c] || s.masterMute ? 0
+                    : Math.pow(10, (s.gainDb[c] + s.masterDb) / 20) * (s.invert[c] ? -1 : 1);
             thr[c] = s.limOn[c] ? Math.pow(10, s.limDb[c] / 20) : 1;
             rel[c] = 1 - Math.exp(-1000 / (s.limRel[c] * rate));
             delay[c] = (int) Math.max(0, Math.min(ring[c].length - 1, Math.round(s.delayMs[c] * rate / 1000)));
@@ -118,8 +127,10 @@ class Dsp {
             for (Biquad b : eq[0]) left = b.run(left);
             for (Biquad b : eq[1]) right = b.run(right);
         }
+        left *= in[0];
+        right *= in[1];
         for (int c = 0; c < 2; c++) {
-            double x = (mono ? (left + right) / 2 : (c == 0 ? left : right)) * pre;
+            double x = (src[c] == 0 ? left : src[c] == 1 ? right : (left + right) / 2) * pre;
             for (Biquad b : out[c]) x = b.run(x);
             ring[c][pos] = x;
             double y = ring[c][(pos - delay[c] + len) % len] * gain[c];

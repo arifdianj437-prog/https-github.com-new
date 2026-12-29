@@ -14,7 +14,13 @@ class Store {
         for (int c = 0; c < 2; c++)
             for (int b = 0; b < Dsp.F.length; b++) s.eq[c][b] = p.getFloat("g" + c + "_" + b, 0);
         s.eqOn = p.getBoolean("eqOn", true);
-        s.mono = p.getBoolean("mono", true);
+        s.masterDb = p.getFloat("master", 0);
+        s.masterMute = p.getBoolean("masterM", false);
+        for (int c = 0; c < 2; c++) {
+            s.inDb[c] = p.getFloat("inG" + c, 0);
+            s.inMute[c] = p.getBoolean("inM" + c, false);
+            s.src[c] = p.getInt("src" + c, p.getBoolean("mono", true) ? 2 : c);
+        }
         s.preDb = p.getFloat("pre", -6);
         for (int c = 0; c < 2; c++) {
             s.hpOn[c] = p.getBoolean("hpOn" + c, c == 1);

@@ -58,7 +58,8 @@ public class EqService extends Service {
                 x.setBand(b, new DynamicsProcessing.EqBand(true, (float) top, (float) Dsp.responseDb(chain, mid)));
             }
             dp.setPostEqByChannelIndex(ch, x);
-            dp.setInputGainbyChannel(ch, s.mute[ch] ? -120f : (float) (s.preDb + s.gainDb[ch]));
+            dp.setInputGainbyChannel(ch, s.mute[ch] || s.masterMute || s.inMute[ch] ? -120f
+                    : (float) (s.preDb + s.gainDb[ch] + s.masterDb + s.inDb[ch]));
             dp.setLimiterByChannelIndex(ch, new DynamicsProcessing.Limiter(true, s.limOn[ch], ch,
                     1, (float) s.limRel[ch], 20, (float) s.limDb[ch], 0));
         }

@@ -14,20 +14,20 @@ import java.util.function.*;
 public class DlmsActivity extends Activity {
     private static final int AMBER = 0xFFFFB020, CYAN = 0xFF22D3EE, GREEN = 0xFF4ADE80, PURPLE = 0xFFC084FC,
             RED = 0xFFF87171, WHITE = 0xFFF4F7FB, CARD = 0xCC121722, MUTE = 0xFF8B96AB;
-    private static final String[] TABS = {"INPUT", "LOW", "HIGH", "PRESET"};
+    private static final String[] TABS = {"MIXER", "EQ", "LOW", "HIGH", "PLAYER", "PRESET"};
 
     private SharedPreferences p;
     private CurveView curve;
     private TextView power;
     private LinearLayout page;
-    private final TextView[] tabs = new TextView[4];
+    private final TextView[] tabs = new TextView[6];
     private int tab = 0, band = 0, side = 0;
     private float d;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private MeterView meter;
+    private MixerView mixer;
     private final Runnable tick = new Runnable() {
         public void run() {
-            meter.invalidate();
+            if (mixer != null) mixer.invalidate();
             handler.postDelayed(this, 50);
         }
     };
@@ -73,9 +73,7 @@ public class DlmsActivity extends Activity {
         root.addView(open, spaced(dp(56)));
 
         curve = new CurveView(this);
-        root.addView(curve, spaced(dp(230)));
-        meter = new MeterView(this);
-        root.addView(meter, spaced(dp(64)));
+        root.addView(curve, spaced(dp(200)));
 
         LinearLayout bar = row(root);
         bar.setBackground(box(0xE60D1118, 16));
@@ -83,11 +81,12 @@ public class DlmsActivity extends Activity {
         for (int i = 0; i < TABS.length; i++) {
             final int n = i;
             tabs[i] = chip(TABS[i], v -> { tab = n; build(); });
+            tabs[i].setTextSize(10);
+            tabs[i].setPadding(0, dp(11), 0, dp(11));
             weighted(bar, tabs[i]);
         }
         page = column();
         root.addView(page);
-        buildPlayer(root);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -117,21 +116,48 @@ public class DlmsActivity extends Activity {
 
     private void build() {
         page.removeAllViews();
-        int[] colors = {GREEN, AMBER, CYAN, WHITE};
+        mixer = null;
+        int[] colors = {WHITE, GREEN, AMBER, CYAN, GREEN, WHITE};
         for (int i = 0; i < tabs.length; i++) style(tabs[i], i == tab, colors[i]);
-        curve.side = tab == 0 ? side : tab == 2 ? 1 : 0;
+        curve.side = tab == 1 ? side : tab == 3 ? 1 : 0;
         curve.invalidate();
-        if (tab == 0) inputPage();
-        else if (tab == 3) presetPage();
-        else outputPage(tab - 1, colors[tab]);
+        if (tab == 0) mixerPage();
+        else if (tab == 1) eqPage();
+        else if (tab == 4) playerPage();
+        else if (tab == 5) presetPage();
+        else outputPage(tab - 2, colors[tab]);
     }
 
-    private void inputPage() {
-        LinearLayout c = card("SUMBER", GREEN);
-        toggle(row(c), "mono", true, "MONO (L+R)", "STEREO: L\u2192Low, R\u2192High", GREEN);
-        slider(c, "Preamp", 48, Math.round((get("pre", -6) + 18) * 2), GREEN,
+    private void mixerPage() {
+        LinearLayout m = card("MIXER", WHITE);
+        mixer = new MixerView(this, this::changed);
+        m.addView(mixer, spaced(dp(320)));
+        slider(m, "Preamp", 48, Math.round((get("pre", -6) + 18) * 2), GREEN,
                 n -> (n / 2f - 18) + " dB", n -> put("pre", n / 2f - 18));
 
+        LinearLayout r = card("ROUTING (lagu dari file)", GREEN);
+        source(r, 0, "LOW", AMBER);
+        source(r, 1, "HIGH", CYAN);
+    }
+
+    private void source(LinearLayout parent, int ch, String name, int color) {
+        LinearLayout r = row(parent);
+        r.addView(text(name, 13, color), new LinearLayout.LayoutParams(dp(52), -2));
+        int now = Store.load(this).src[ch];
+        String[] names = {"IN L", "IN R", "L + R"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            TextView t = chip(names[i], v -> {
+                p.edit().putInt("src" + ch, n).apply();
+                changed();
+                build();
+            });
+            style(t, i == now, color);
+            weighted(r, t);
+        }
+    }
+
+    private void eqPage() {
         LinearLayout e = card("EQ GRAFIS 15 BAND  L / R", GREEN);
         toggle(row(e), "eqOn", true, "EQ AKTIF", "EQ BYPASS", GREEN);
         LinearLayout sides = row(e);
@@ -265,17 +291,11 @@ public class DlmsActivity extends Activity {
         c.addView(reset, spaced(-2));
     }
 
-    private void buildPlayer(LinearLayout root) {
-        LinearLayout play = column();
-        play.setBackground(glass(GREEN));
-        play.setPadding(dp(10), dp(10), dp(10), dp(10));
-        root.addView(play, spaced(-2));
-        play.addView(text("PEMUTAR DLMS", 12, GREEN));
+    private void playerPage() {
+        LinearLayout play = card("PEMUTAR DLMS", GREEN);
         LinearLayout r1 = row(play);
         weighted(r1, chip("PILIH LAGU", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 2)));
-        weighted(r1, chip("\u25B6 / \u23F8", v -> Player.paused = !Player.paused));
-        weighted(r1, chip("\u25A0 STOP", v -> Player.stop()));
         TextView loop = chip("ULANG", null);
         style(loop, Player.repeat, GREEN);
         loop.setOnClickListener(v -> {
@@ -284,12 +304,16 @@ public class DlmsActivity extends Activity {
         });
         weighted(r1, loop);
         LinearLayout r2 = row(play);
-        weighted(r2, chip("TES KLIK", v -> start(null, Player.CLICK)));
-        weighted(r2, chip("PINK NOISE", v -> start(null, Player.NOISE)));
-        weighted(r2, chip("SINUS", v -> start(null, Player.SINE)));
-        int at = (int) Math.round(Math.log(Player.sineHz / 20) / Math.log(1000) * 300);
-        slider(play, "Nada sinus", 300, at, GREEN, n -> Math.round(hz(n)) + " Hz", n -> Player.sineHz = hz(n));
+        weighted(r2, chip("\u25B6 / \u23F8", v -> Player.paused = !Player.paused));
+        weighted(r2, chip("\u25A0 STOP", v -> Player.stop()));
 
+        LinearLayout test = card("BUNYI TES", GREEN);
+        LinearLayout r3 = row(test);
+        weighted(r3, chip("KLIK", v -> start(null, Player.CLICK)));
+        weighted(r3, chip("PINK NOISE", v -> start(null, Player.NOISE)));
+        weighted(r3, chip("SINUS", v -> start(null, Player.SINE)));
+        int at = (int) Math.round(Math.log(Player.sineHz / 20) / Math.log(1000) * 300);
+        slider(test, "Nada sinus", 300, at, GREEN, n -> Math.round(hz(n)) + " Hz", n -> Player.sineHz = hz(n));
     }
 
     // ---------- logika ----------
