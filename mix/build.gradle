@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.eq15.mix'
+    compileSdk 34
+    defaultConfig { applicationId 'com.eq15.mix'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+}

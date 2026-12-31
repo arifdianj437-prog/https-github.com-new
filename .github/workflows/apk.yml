@@ -14,3 +14,5 @@ jobs:
         with: { name: Equalizer15-apk, path: app/build/outputs/apk/debug/app-debug.apk }
       - uses: actions/upload-artifact@v4
         with: { name: EQ31-apk, path: eq31/build/outputs/apk/debug/eq31-debug.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: MejaMix-apk, path: mix/build/outputs/apk/debug/mix-debug.apk }
